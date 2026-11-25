@@ -1,0 +1,12 @@
+node_modules/
+.env
+.env.*
+!.env.example
+backend/data/
+*.sqlite
+*.sqlite-*
+*.log
+*.err
+*.bak
+check-db.mjs
+.DS_Store
