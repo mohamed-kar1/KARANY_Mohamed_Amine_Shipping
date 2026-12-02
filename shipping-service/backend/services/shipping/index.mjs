@@ -12,30 +12,35 @@ import {
   own,
   call,
   requireInternal,
+  txn,
 } from "../../shared/runtime.mjs";
-import { startShippingConsumer } from "./consumer.mjs";
+
 const db = database("shipping");
 const byOrder = (k) => all(db).find((x) => x.orderId === k);
-// Cree l'expedition d'une commande si elle n'existe pas (idempotent : utilise aussi par RabbitMQ).
-const prepareShipment = (order) =>
-  byOrder(order.id) ||
-  put(db, {
-    id: id(),
-    orderId: order.id,
-    userId: order.userId,
-    address: order.customer,
-    trackingNumber: "MSOA-" + id().slice(0, 8).toUpperCase(),
-    status: "PREPARING",
-    createdAt: now(),
-    updatedAt: now(),
+
+function saveShipment(shipment) {
+  return put(db, shipment);
+}
+
+// Idempotent : une commande a au plus une expedition.
+function prepareShipment(order) {
+  return txn(db, () => {
+    const existing = byOrder(order.id);
+    if (existing) return existing;
+    return saveShipment({
+      id: id(),
+      orderId: order.id,
+      userId: order.userId,
+      address: order.customer,
+      trackingNumber: "MSOA-" + id().slice(0, 8).toUpperCase(),
+      status: "PREPARING",
+      createdAt: now(),
+      updatedAt: now(),
+    });
   });
-// Lab 4 : consommation asynchrone des ShipmentRequested (RabbitMQ).
-if (process.env.RABBITMQ_ENABLED !== "false")
-  startShippingConsumer(async (r) => {
-    const existed = !!byOrder(r.orderId);
-    prepareShipment({ id: r.orderId, userId: r.userId, customer: r.address });
-    return !existed; // false = doublon ignore
-  });
+}
+
+
 serve("shipping", async (req, url, b) => {
   let p = url.pathname,
     m;
@@ -54,16 +59,19 @@ serve("shipping", async (req, url, b) => {
         "Order must be paid",
         409,
       );
-      return prepareShipment(b.order);
+      s = prepareShipment(b.order);
+      assert(s, "Order cancelled before shipment preparation", 409);
+      return s;
     }
     if (m[2] === "cancel") {
       if (!s) return { success: true };
+      if (s.status === "CANCELLED") return s;
       assert(
         ["PREPARING", "CANCELLED"].includes(s.status),
         "Order already shipped",
         409,
       );
-      return put(db, { ...s, status: "CANCELLED", updatedAt: now() });
+      return txn(db, () => saveShipment({ ...s, status: "CANCELLED", updatedAt: now() }));
     }
     assert(s, "Shipment not found", 404);
     if (s.status === b.status) return s;
@@ -73,7 +81,7 @@ serve("shipping", async (req, url, b) => {
       IN_TRANSIT: "DELIVERED",
     };
     assert(next[s.status] === b.status, "Invalid shipment transition", 409);
-    return put(db, { ...s, status: b.status, updatedAt: now() });
+    return txn(db, () => saveShipment({ ...s, status: b.status, updatedAt: now() }));
   }
   const user = await actor(req);
   if (p === "/api/shipments" && req.method === "GET")

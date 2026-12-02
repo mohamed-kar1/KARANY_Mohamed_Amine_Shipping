@@ -1,83 +1,226 @@
-# Shipping | LAB 2 MSOA
+# TP — Architecture orientée microservices : E-commerce
 
-Responsabilité attribuée dans le groupe : **Karany Mohamed Amine**.
+## 1. Objectif
 
-Preparation, suivi et progression des expeditions.
+Vous disposez d'une application e-commerce développée en React. Son interface est fonctionnelle et utilise initialement des services simulés (*mock*).
 
-## Démarrer
+Votre mission consiste à développer des microservices REST indépendants, puis à connecter progressivement ces services à l'interface fournie.
 
-Prérequis : Node.js 24 ou plus recent. Le service utilise HTTP natif et SQLite via node:sqlite, sans dépendance npm de production.
+**Règle fondamentale : vous ne devez pas modifier les pages ni les composants React.** L'intégration s'effectue uniquement à travers le fichier `src/config/backend.js`.
 
-Depuis ce dossier :
+## 2. Installation
 
-~~~sh
-cp .env.example .env
-npm start
-~~~
+Prérequis : Node.js et npm.
 
-Dans les six fichiers .env, remplacer INTERNAL_KEY par une même clé aléatoire d'au moins 32 caracteres. La valeur fournie est uniquement un exemple pour le TP. Les services peuvent fonctionner dans des terminaux differents.
-
-Vérification du processus :
-
-~~~sh
-curl http://127.0.0.1:8086/health
-~~~
-
-Le fichier SQLite de ce service est cree dans backend/data. Les bases locales et les sessions existantes du projet de groupe ne sont pas incluses.
-
-## Dépendances et contrat
-
-Dépendances pour les parcours métier : Auth, Orders
-
-Chaque adresse peut etre adaptee dans .env avec AUTH_URL, CATALOG_URL, INVENTORY_URL, ORDERS_URL, PAYMENTS_URL ou SHIPPING_URL. Tous les serveurs doivent utiliser la même INTERNAL_KEY. Voir [les routes et règles d'accès](docs/API.md).
-
-Le service demarre et expose /health independamment. Les parcours qui appellent une autre API exigent que cette API soit disponible. Les paiements et expeditions de ce TP sont simulés.
-
-## Contenu de cette partie
-
-- backend/services/shipping/ : code du service attribue.
-- backend/shared/runtime.mjs : infrastructure commune HTTP, SQLite et appels REST, recopiee pour permettre un lancement indépendant.
-
-Le fichier runtime.mjs est commun au groupe. Cette répartition exprime les responsabilites attribuées ; elle ne prétend pas reconstituer un historique de contributions individuelles.
-
-## Provenance et limites
-
-Extraction du livrable LAB2_MSOA/application. Le frontend du professeur n'est pas inclus dans cette partie individuelle. Le depot de reference du frontend est https://github.com/ZOUHEIRBN/MSOA-E-com-Demo, commit baee7d79828a4883c8c7158e41ac4b1a878bf12a.
-
-Prototype de cours : une instance par service et bases SQLite distinctes. Pas de paiement réel, pas de broker, pas de transaction distribuee ni de reprise automatique apres toute panne.
-
-## Lab 4 : communication asynchrone (RabbitMQ)
-
-Shipping est le **consumer** de la queue `shipping_requests` (scenario 2 : traitement fiable en arriere-plan). Le producer est cote Orders/Payments.
-
-- Code : `backend/services/shipping/consumer.mjs` (consumer) et `index.mjs` (integration, fonction `prepareShipment` partagee avec la route REST interne `/prepare`, qui est conservee).
-- Configuration : queue durable, non exclusive, sans auto-delete ; ACK manuel apres creation de l'expedition ; `prefetch(1)`.
-- Idempotence : une commande ayant deja une expedition est ignoree (redelivery sans doublon).
-- Message invalide : copie dans `shipping_requests.dead` puis ACK. Erreur temporaire : `nack` avec requeue.
-- Shipping demarre et reste utilisable en REST meme si RabbitMQ est absent (reconnexion automatique toutes les 5 s).
-
-### Contrat du message (a respecter par le producer)
-
-~~~json
-{
-  "messageId": "msg-001",
-  "type": "ShipmentRequested",
-  "orderId": "<id commande>",
-  "userId": "<id utilisateur>",
-  "address": { "name": "...", "address": "...", "city": "..." },
-  "occurredAt": "2026-11-25T10:00:00Z"
-}
-~~~
-
-Le producer doit : `assertQueue("shipping_requests", {durable:true})`, publier avec `persistent:true` sur l'exchange par defaut (`""`), routing key `shipping_requests`, idealement avec publisher confirms.
-
-### Lancer et tester
-
-~~~sh
+```bash
+git clone https://github.com/ZOUHEIRBN/MSOA-E-com-Demo.git
+cd MSOA-E-com-Demo
 npm install
-# RabbitMQ doit tourner sur localhost:5672 (RABBITMQ_URL pour changer)
-npm start
-node scripts/publish-test.mjs order-101 user-1     # simule le producer
-~~~
+npm run dev
+```
 
-Tests : (1) Shipping arrete, publier, verifier `Ready=1` dans http://localhost:15672, demarrer Shipping, la queue se vide ; (2) meme orderId publie deux fois, une seule expedition ; (3) message invalide, il arrive dans `shipping_requests.dead`.
+Ouvrez l'adresse affichée par Vite (généralement `http://localhost:5173`).
+
+Compte de démonstration en mode mock :
+
+- Email : `demo@msoa.shop`
+- Mot de passe : `demo123`
+
+## 3. Architecture cible
+
+L'application comporte six services métier.
+
+| Microservice | Port | Responsabilité |
+|---|---|---|
+| Auth | 8081 | Authentification et comptes |
+| Catalog | 8082 | Consultation des produits |
+| Inventory | 8083 | Gestion et réservation des stocks |
+| Orders | 8084 | Création et gestion des commandes |
+| Payments | 8085 | Simulation des paiements |
+| Shipping | 8086 | Expédition et suivi |
+
+Chaque service possède sa propre API REST et doit pouvoir être exécuté indépendamment.
+
+## 4. Configuration
+
+Ouvrez `src/config/backend.js`.
+
+Exemple pour connecter uniquement Catalog :
+
+```javascript
+const BACKEND_MODE = {
+  AUTH: "mock",
+  CATALOG: "rest",
+  INVENTORY: "mock",
+  ORDERS: "mock",
+  PAYMENTS: "mock",
+  SHIPPING: "mock"
+};
+```
+
+L'adresse du service Catalog doit correspondre à celle définie dans `API_URLS.CATALOG`.
+
+**Attention :** les services ne sont pas tous indépendants fonctionnellement. Lorsqu'un service REST doit communiquer avec un autre microservice, les dépendances correspondantes doivent également être disponibles.
+
+## 5. Contrats REST
+
+### Auth — Port 8081
+
+| Méthode | Endpoint |
+|---|---|
+| POST | `/api/auth/login` |
+| POST | `/api/auth/register` |
+| POST | `/api/auth/logout` |
+| GET | `/api/auth/me` |
+
+La connexion retourne un objet contenant `user` et `token`.
+
+### Catalog — Port 8082
+
+| Méthode | Endpoint |
+|---|---|
+| GET | `/products` |
+| GET | `/products/{id}` |
+
+Un produit contient `id`, `name`, `category`, `price`, `image` et `description`.
+
+### Inventory — Port 8083
+
+| Méthode | Endpoint |
+|---|---|
+| GET | `/api/inventory/{productId}` |
+| POST | `/api/inventory/check` |
+| POST | `/api/inventory/reserve` |
+| POST | `/api/inventory/release` |
+
+Exemple de requête :
+
+```json
+{
+  "items": [
+    {"productId": 1, "quantity": 2}
+  ]
+}
+```
+
+Réponse de vérification :
+
+```json
+{"available": true}
+```
+
+Réponse de réservation :
+
+```json
+{"success": true}
+```
+
+La réservation doit être atomique : aucun stock ne doit être modifié si la réservation complète est impossible.
+
+### Orders — Port 8084
+
+| Méthode | Endpoint |
+|---|---|
+| GET | `/api/orders?userId={id}` |
+| GET | `/api/orders/{id}` |
+| POST | `/api/orders` |
+| PATCH | `/api/orders/{id}/status` |
+| POST | `/api/orders/{id}/cancel` |
+
+Création d'une commande :
+
+```json
+{
+  "userId": "user-1",
+  "customer": {
+    "name": "Demo Customer",
+    "address": "123 Main Street",
+    "city": "Casablanca"
+  },
+  "items": [
+    {"productId": 1, "quantity": 2}
+  ]
+}
+```
+
+La réponse doit contenir `id`, `userId`, `customer`, `items`, `total`, `status` et `createdAt`.
+
+Le service Orders doit communiquer avec Inventory pour réserver les produits et libérer le stock lors d'une annulation autorisée.
+
+### Payments — Port 8085
+
+| Méthode | Endpoint |
+|---|---|
+| GET | `/api/payments` |
+| GET | `/api/payments/order/{orderId}` |
+| POST | `/api/payments` |
+
+Requête :
+
+```json
+{
+  "orderId": "order-123",
+  "method": "CARD"
+}
+```
+
+La simulation d'un paiement réussi retourne un paiement avec le statut `SUCCESS` et entraîne le passage de la commande à `PAID`.
+
+### Shipping — Port 8086
+
+| Méthode | Endpoint |
+|---|---|
+| GET | `/api/shipments` |
+| GET | `/api/shipments/order/{orderId}` |
+| POST | `/api/shipments` |
+| PATCH | `/api/shipments/{id}/status` |
+
+Création :
+
+```json
+{
+  "orderId": "order-123",
+  "address": {
+    "name": "Demo Customer",
+    "address": "123 Main Street",
+    "city": "Casablanca"
+  }
+}
+```
+
+États d'expédition :
+
+`PREPARING → SHIPPED → IN_TRANSIT → DELIVERED`
+
+Le suivi d'expédition doit rester cohérent avec l'état de la commande.
+
+## 6. Travail demandé
+
+1. Identifier les responsabilités et les frontières de chaque microservice.
+2. Implémenter les endpoints REST en respectant les contrats.
+3. Configurer CORS pour autoriser le frontend Vite.
+4. Connecter progressivement les services en modifiant `backend.js`.
+5. Implémenter les communications nécessaires entre microservices.
+6. Vérifier les scénarios métier et documenter les résultats.
+
+## 7. Critères de validation
+
+- Les produits s'affichent depuis Catalog.
+- Inventory empêche toute réservation dépassant le stock disponible.
+- Une commande réserve correctement les produits.
+- Un paiement réussi met la commande à l'état `PAID`.
+- Une annulation autorisée restaure le stock.
+- Une commande expédiée ne peut plus être annulée.
+- Le suivi de livraison respecte les transitions autorisées.
+- Les commandes sont associées au bon utilisateur.
+- Les erreurs REST sont correctement retournées et traitées.
+
+## 8. Contraintes
+
+- Respecter les méthodes HTTP, les chemins et les structures JSON.
+- Ne pas modifier les composants React.
+- Ne pas utiliser les données du frontend comme source de vérité pour les prix, les stocks ou les autorisations.
+- Ne pas stocker de mots de passe en clair dans un backend réel.
+- Chaque microservice doit contrôler les opérations relevant de sa responsabilité.
+
+**Livrables :** code source des microservices, instructions de lancement, description des communications interservices et preuves des tests effectués.

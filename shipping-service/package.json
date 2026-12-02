@@ -1,0 +1,14 @@
+{
+  "name": "msoa-shipping-service",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Preparation, suivi et progression des expeditions (port 8086).",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env backend/services/shipping/index.mjs",
+    "check": "node --check backend/services/shipping/index.mjs && node --check backend/shared/runtime.mjs && node --check backend/infrastructure/registration.mjs"
+  }
+}

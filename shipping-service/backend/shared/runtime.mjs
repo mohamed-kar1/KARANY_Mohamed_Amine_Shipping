@@ -3,6 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { randomUUID } from "node:crypto";
+import { registerService } from "../infrastructure/registration.mjs";
 export const names = [
   "auth",
   "catalog",
@@ -10,6 +11,7 @@ export const names = [
   "orders",
   "payments",
   "shipping",
+  "analytics",
 ];
 export const now = () => new Date().toISOString();
 export const id = () => randomUUID();
@@ -67,12 +69,15 @@ export function internal(req) {
 }
 export const requireInternal = (req) =>
   assert(internal(req), "Internal service credentials required", 403);
+function serviceUrl(service, path) {
+  if (process.env.GATEWAY_INTERNAL_URL) return process.env.GATEWAY_INTERNAL_URL + "/_services/" + service + path;
+  return (process.env[service.toUpperCase() + "_URL"] || `http://127.0.0.1:${8081 + names.indexOf(service)}`) + path;
+}
 export async function call(service, path, method = "GET", body) {
   let res;
   try {
     res = await fetch(
-      (process.env[service.toUpperCase() + "_URL"] ||
-        `http://127.0.0.1:${8081 + names.indexOf(service)}`) + path,
+      serviceUrl(service, path),
       {
         method,
         headers: {
@@ -97,8 +102,14 @@ export async function actor(req) {
   let res;
   try {
     res = await fetch(
-      (process.env.AUTH_URL || "http://127.0.0.1:8081") + "/api/auth/me",
-      { headers: { Authorization: token }, signal: AbortSignal.timeout(2500) },
+      serviceUrl("auth", "/api/auth/me"),
+      {
+        headers: {
+          Authorization: token,
+          ...(process.env.GATEWAY_INTERNAL_URL ? { "X-Internal-Key": secret() } : {}),
+        },
+        signal: AbortSignal.timeout(2500),
+      },
     );
   } catch {
     fail(503, "Auth temporarily unavailable");
@@ -149,7 +160,8 @@ export async function locked(key, fn) {
   }
 }
 export function serve(name, handler) {
-  secret();
+  const internalKey = secret();
+  let unregister = async () => {};
   const server = http.createServer(async (req, res) => {
     const origin = req.headers.origin;
     const origins = (
@@ -181,6 +193,11 @@ export function serve(name, handler) {
       }
       let body = {};
       if (raw) {
+        assert(
+          req.headers["content-type"]?.split(";")[0].trim().toLowerCase() === "application/json",
+          "Content-Type must be application/json",
+          415,
+        );
         try {
           body = JSON.parse(raw);
         } catch {
@@ -223,8 +240,14 @@ export function serve(name, handler) {
   server.listen(
     Number(process.env.PORT) || 8081 + names.indexOf(name),
     process.env.HOST || "127.0.0.1",
-    () => console.log(name + " ready"),
+    () => {
+      console.log(name + " ready");
+      unregister = registerService(name, server.address().port, internalKey);
+    },
   );
-  process.on("SIGTERM", () => server.close(() => process.exit(0)));
+  process.on("SIGTERM", () => server.close(async () => {
+    await unregister();
+    process.exit(0);
+  }));
   return server;
 }
