@@ -3,12 +3,17 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Preparation, suivi et progression des expeditions (port 8086).",
+  "description": "Preparation, suivi et progression des expeditions (port 8086). Consumer RabbitMQ du Lab 4.",
   "engines": {
     "node": ">=24.0.0"
   },
   "scripts": {
     "start": "node --env-file-if-exists=.env backend/services/shipping/index.mjs",
-    "check": "node --check backend/services/shipping/index.mjs && node --check backend/shared/runtime.mjs && node --check backend/infrastructure/registration.mjs"
+    "check": "node --check backend/services/shipping/index.mjs && node --check backend/services/shipping/consumer.mjs && node --check backend/shared/runtime.mjs && node --check backend/infrastructure/registration.mjs",
+    "publish:test": "node scripts/publish-test.mjs",
+    "test": "node tests/shipping-consumer.mjs"
+  },
+  "dependencies": {
+    "amqplib": "^2.4.2"
   }
 }

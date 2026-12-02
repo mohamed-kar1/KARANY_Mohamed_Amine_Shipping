@@ -14,19 +14,24 @@ import {
   requireInternal,
   txn,
 } from "../../shared/runtime.mjs";
+import { consumeShipments } from "./consumer.mjs";
 
 const db = database("shipping");
+db.exec("CREATE TABLE IF NOT EXISTS cancelled_orders (order_id TEXT PRIMARY KEY)");
 const byOrder = (k) => all(db).find((x) => x.orderId === k);
 
 function saveShipment(shipment) {
   return put(db, shipment);
 }
 
-// Idempotent : une commande a au plus une expedition.
+// Idempotent : utilisee par le consumer RabbitMQ et par la route interne /prepare.
 function prepareShipment(order) {
   return txn(db, () => {
     const existing = byOrder(order.id);
     if (existing) return existing;
+    if (db.prepare("SELECT order_id FROM cancelled_orders WHERE order_id = ?").get(order.id)) {
+      return null;
+    }
     return saveShipment({
       id: id(),
       orderId: order.id,
@@ -40,7 +45,8 @@ function prepareShipment(order) {
   });
 }
 
-
+// Lab 4 : consommation asynchrone des demandes d'expedition (RabbitMQ).
+if (process.env.RABBITMQ_ENABLED !== "false") void consumeShipments(prepareShipment);
 serve("shipping", async (req, url, b) => {
   let p = url.pathname,
     m;
@@ -64,7 +70,10 @@ serve("shipping", async (req, url, b) => {
       return s;
     }
     if (m[2] === "cancel") {
-      if (!s) return { success: true };
+      if (!s) {
+        db.prepare("INSERT OR IGNORE INTO cancelled_orders VALUES (?)").run(m[1]);
+        return { success: true };
+      }
       if (s.status === "CANCELLED") return s;
       assert(
         ["PREPARING", "CANCELLED"].includes(s.status),

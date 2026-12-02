@@ -1,0 +1,12 @@
+services:
+  rabbitmq:
+    image: rabbitmq:4.1-management
+    ports: ["127.0.0.1:5672:5672", "127.0.0.1:15672:15672"]
+    environment:
+      RABBITMQ_DEFAULT_USER: lab4
+      RABBITMQ_DEFAULT_PASS: lab4-local
+      RABBITMQ_NODENAME: rabbit@lab4
+    hostname: lab4
+    volumes: ["lab4-rabbit:/var/lib/rabbitmq"]
+volumes:
+  lab4-rabbit:
