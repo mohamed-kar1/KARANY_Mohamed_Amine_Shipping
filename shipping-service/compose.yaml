@@ -1,0 +1,45 @@
+# Test du service Shipping avec RabbitMQ, a partir de l'image (pas de build).
+# Remplacer med25amine par le nom d'utilisateur Docker Hub.
+# INTERNAL_KEY est lue dans le fichier .env de ce dossier (32 caracteres minimum).
+services:
+  rabbitmq:
+    image: rabbitmq:4.1-management
+    environment:
+      RABBITMQ_DEFAULT_USER: lab4
+      RABBITMQ_DEFAULT_PASS: lab4-local
+    ports:
+      - "127.0.0.1:5672:5672" # pour npm run publish:test depuis la machine hote (demo seulement)
+      - "127.0.0.1:15673:15672" # interface de gestion (demo seulement)
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+
+  shipping-service:
+    image: med25amine/shipping-service:1.0
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    environment:
+      HOST: 0.0.0.0
+      PORT: 8086
+      DATA_DIR: /data
+      INTERNAL_KEY: ${INTERNAL_KEY:?Definir INTERNAL_KEY dans le fichier .env}
+      RABBITMQ_URL: amqp://lab4:lab4-local@rabbitmq:5672
+      # Autres services : adapter aux noms des services du compose de l'equipe.
+      AUTH_URL: http://auth-service:8081
+      ORDERS_URL: http://orders-service:8084
+      # Lab 5 : decommenter quand la gateway fait partie du compose.
+      # REGISTRY_URL: http://api-gateway:8080
+      # ADVERTISE_HOST: shipping-service
+    ports:
+      - "8086:8086" # test individuel ; a retirer dans le compose de l'equipe (seule la gateway est exposee)
+    volumes:
+      - shipping_data:/data
+
+volumes:
+  rabbitmq_data:
+  shipping_data:
