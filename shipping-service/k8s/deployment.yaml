@@ -1,0 +1,43 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shipping-deployment
+  labels:
+    app: shipping
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: shipping
+  template:
+    metadata:
+      labels:
+        app: shipping
+    spec:
+      containers:
+        - name: shipping
+          image: med25amine/shipping-service:1.0
+          ports:
+            - containerPort: 8086
+          env:
+            - name: HOST
+              value: "0.0.0.0"
+            - name: PORT
+              value: "8086"
+            - name: DATA_DIR
+              value: "/data"
+            - name: INTERNAL_KEY
+              value: "une_cle_locale_de_32_caracteres_minimum"
+            - name: RABBITMQ_ENABLED
+              value: "false"
+            - name: AUTH_URL
+              value: "http://auth-service:8081"
+            - name: ORDERS_URL
+              value: "http://orders-service:8084"
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+            limits:
+              cpu: "500m"
+              memory: "256Mi"
