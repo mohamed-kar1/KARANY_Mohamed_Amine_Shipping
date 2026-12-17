@@ -59,7 +59,7 @@ export async function consumeShipments(prepare) {
           return;
         }
         try {
-          prepare(order);
+          await prepare(order);
           channel.ack(message);
         } catch (error) {
           console.error("Shipment will be redelivered:", error.message);

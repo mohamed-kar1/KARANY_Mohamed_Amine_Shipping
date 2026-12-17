@@ -1,7 +1,4 @@
 import http from "node:http";
-import { DatabaseSync } from "node:sqlite";
-import { mkdirSync } from "node:fs";
-import { resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { registerService } from "../infrastructure/registration.mjs";
 export const names = [
@@ -20,41 +17,6 @@ export function fail(status, message) {
 }
 export function assert(v, msg = "Invalid request", status = 400) {
   if (!v) fail(status, msg);
-}
-export function database(name) {
-  const dir = resolve(process.env.DATA_DIR || "backend/data");
-  mkdirSync(dir, { recursive: true });
-  const db = new DatabaseSync(resolve(dir, name + ".sqlite"));
-  db.exec(
-    "PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS documents(id TEXT PRIMARY KEY, body TEXT NOT NULL)",
-  );
-  return db;
-}
-export const get = (db, key) => {
-  let r = db.prepare("SELECT body FROM documents WHERE id=?").get(String(key));
-  return r ? JSON.parse(r.body) : null;
-};
-export const all = (db) =>
-  db
-    .prepare("SELECT body FROM documents")
-    .all()
-    .map((x) => JSON.parse(x.body));
-export const put = (db, v) => {
-  db.prepare(
-    "INSERT INTO documents VALUES (?,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body",
-  ).run(String(v.id), JSON.stringify(v));
-  return v;
-};
-export function txn(db, fn) {
-  db.exec("BEGIN IMMEDIATE");
-  try {
-    const r = fn();
-    db.exec("COMMIT");
-    return r;
-  } catch (e) {
-    db.exec("ROLLBACK");
-    throw e;
-  }
 }
 export const secret = () => {
   assert(

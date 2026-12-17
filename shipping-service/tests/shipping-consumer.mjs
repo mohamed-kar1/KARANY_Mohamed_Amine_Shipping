@@ -1,20 +1,17 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { setTimeout } from "node:timers/promises";
-import { DatabaseSync } from "node:sqlite";
 import amqp from "amqplib";
+import { pool, initSchema } from "../backend/services/shipping/repository.mjs";
 
 // LAB4 · RabbitMQ · Shipping consumer. Only Shipping and RabbitMQ are needed.
 const runId = Date.now().toString(36);
-const data = mkdtempSync(join(tmpdir(), "msoa-shipping-"));
 const key = "shipping-consumer-local-key-for-testing";
 const port = 18086;
 const queue = `msoa.shipping.test.${runId}`;
-const env = { DATA_DIR: data, INTERNAL_KEY: key, RABBITMQ_QUEUE: queue, PORT: String(port) };
+const order = (name) => `order-${name}-${runId}`;
+const env = { INTERNAL_KEY: key, RABBITMQ_QUEUE: queue, PORT: String(port) };
 const customer = { name: "Shipping Test", address: "123 Test Street", city: "Casablanca" };
 let logs = "";
 let child;
@@ -54,13 +51,13 @@ async function request(path, { body, expected = 200 } = {}) {
   return json;
 }
 
-function shipments() {
-  const db = new DatabaseSync(join(data, "shipping.sqlite"));
-  try {
-    return db.prepare("SELECT body FROM documents").all().map((row) => JSON.parse(row.body));
-  } finally {
-    db.close();
-  }
+// Lit PostgreSQL : uniquement les commandes de ce test (suffixe runId).
+async function shipments() {
+  const { rows } = await pool.query("SELECT * FROM shipments WHERE order_id LIKE $1", [`%-${runId}`]);
+  return rows.map((r) => ({
+    id: r.id, orderId: r.order_id, userId: r.user_id, status: r.status, trackingNumber: r.tracking_number,
+    address: { name: r.recipient_name, address: r.address, city: r.city },
+  }));
 }
 
 async function until(description, check) {
@@ -73,6 +70,7 @@ async function until(description, check) {
 }
 
 try {
+  await initSchema();
   connection = await amqp.connect(process.env.RABBITMQ_URL || "amqp://lab4:lab4-local@127.0.0.1:5672");
   const channel = await connection.createChannel();
   await channel.assertQueue(queue + ".dead", { durable: true });
@@ -87,8 +85,8 @@ try {
   const counts = async (name) => (await channel.checkQueue(name)).messageCount;
 
   // 1. Shipping is offline: the request waits in the durable queue.
-  publish(command("order-a"));
-  publish(command("order-a")); // duplicate delivery of the same logical job
+  publish(command(order("a")));
+  publish(command(order("a"))); // duplicate delivery of the same logical job
   await until("Requests were not retained by RabbitMQ", async () => assert.equal(await counts(queue), 2));
   console.log("PASS RabbitMQ retains shipment requests while Shipping is offline");
 
@@ -96,7 +94,7 @@ try {
   start();
   await until("Shipping did not start", () => request("/health"));
   const first = await until("Shipping did not process the queued request", async () => {
-    const found = shipments().filter((s) => s.orderId === "order-a");
+    const found = (await shipments()).filter((s) => s.orderId === order("a"));
     assert.equal(found.length, 1);
     return found[0];
   });
@@ -107,16 +105,16 @@ try {
   console.log("PASS Shipping creates a PREPARING shipment from the queued request");
 
   // 3. Cancellation before delivery, a malformed message, then a sentinel order.
-  assert.deepEqual(await request("/internal/shipments/order-b/cancel", { body: {} }), { success: true });
-  publish(command("order-b"));
+  assert.deepEqual(await request(`/internal/shipments/${order("b")}/cancel`, { body: {} }), { success: true });
+  publish(command(order("b")));
   channel.sendToQueue(queue, Buffer.from(JSON.stringify({ type: "shipment.prepare", version: 1 })), { persistent: true });
-  publish(command("order-c"));
+  publish(command(order("c")));
   await until("Sentinel request was not processed", async () => {
-    assert.ok(shipments().some((s) => s.orderId === "order-c"));
+    assert.ok((await shipments()).some((s) => s.orderId === order("c")));
   });
-  const stored = shipments();
-  assert.deepEqual(stored.map((s) => s.orderId).sort(), ["order-a", "order-c"]);
-  assert.equal(stored.find((s) => s.orderId === "order-a").id, first.id);
+  const stored = await shipments();
+  assert.deepEqual(stored.map((s) => s.orderId).sort(), [order("a"), order("c")]);
+  assert.equal(stored.find((s) => s.orderId === order("a")).id, first.id);
   console.log("PASS duplicate delivery creates one shipment and a cancelled order is not recreated");
 
   await until("Malformed request did not reach the dead-letter queue", async () =>
@@ -136,5 +134,7 @@ try {
 } finally {
   if (connection) await connection.close().catch(() => {});
   await stop();
-  rmSync(data, { recursive: true, force: true });
+  await pool.query("DELETE FROM shipments WHERE order_id LIKE $1", [`%-${runId}`]).catch(() => {});
+  await pool.query("DELETE FROM cancelled_orders WHERE order_id LIKE $1", [`%-${runId}`]).catch(() => {});
+  await pool.end();
 }
