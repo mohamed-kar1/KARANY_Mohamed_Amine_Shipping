@@ -11,8 +11,8 @@
     "start": "node --env-file-if-exists=.env backend/services/shipping/index.mjs",
     "check": "node --check backend/services/shipping/index.mjs && node --check backend/services/shipping/consumer.mjs && node --check backend/services/shipping/repository.mjs && node --check backend/shared/runtime.mjs && node --check backend/infrastructure/registration.mjs",
     "publish:test": "node scripts/publish-test.mjs",
-    "test": "node tests/shipping-consumer.mjs",
-    "migrate": "node scripts/migrate-sqlite-to-pg.mjs"
+    "test": "node --env-file-if-exists=.env tests/shipping-consumer.mjs",
+    "migrate": "node --env-file-if-exists=.env scripts/migrate-sqlite-to-pg.mjs"
   },
   "dependencies": {
     "amqplib": "^2.4.2",

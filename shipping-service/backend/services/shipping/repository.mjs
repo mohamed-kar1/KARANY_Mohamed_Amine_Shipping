@@ -3,11 +3,18 @@
 import pg from "pg";
 import { assert, id, now } from "../../shared/runtime.mjs";
 
+// Connexion externalisee (H8 etape 5) : aucune valeur secrete dans le code ni dans l'image.
+const { DB_HOST = "127.0.0.1", DB_PORT = "5432", DB_NAME = "shipping", DB_USER = "postgres", DB_PASSWORD } = process.env;
+if (!DB_PASSWORD) throw new Error("Set DB_PASSWORD (voir .env.example)");
 export const pool = new pg.Pool({
-  connectionString:
-    process.env.DATABASE_URL ||
-    "postgresql://postgres:postgres_local_password@127.0.0.1:5432/shipping",
+  host: DB_HOST,
+  port: Number(DB_PORT),
+  database: DB_NAME,
+  user: DB_USER,
+  password: DB_PASSWORD,
 });
+// Base redemarree ou indisponible : on journalise au lieu de faire planter le service (le pool se reconnecte).
+pool.on("error", (e) => console.error("PostgreSQL pool error:", e.message));
 
 // Schema repris de shipping/schema.sql (SQLite du prof), + user_id (proprietaire) et cancelled_orders.
 export const schema = `

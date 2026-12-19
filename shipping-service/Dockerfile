@@ -9,8 +9,7 @@ RUN npm ci --omit=dev
 COPY . .
 
 ENV HOST=0.0.0.0 \
-    PORT=8086 \
-    DATA_DIR=/data
+    PORT=8086
 
 EXPOSE 8086
 

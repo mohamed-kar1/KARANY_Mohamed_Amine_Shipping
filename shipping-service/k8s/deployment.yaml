@@ -16,7 +16,7 @@ spec:
     spec:
       containers:
         - name: shipping
-          image: med25amine/shipping-service:1.0
+          image: med25amine/shipping-service:3.1
           ports:
             - containerPort: 8086
           env:
@@ -24,8 +24,25 @@ spec:
               value: "0.0.0.0"
             - name: PORT
               value: "8086"
-            - name: DATA_DIR
-              value: "/data"
+            - name: DB_HOST
+              value: "postgres-service"
+            - name: DB_PORT
+              value: "5432"
+            - name: DB_NAME
+              valueFrom:
+                secretKeyRef:
+                  name: shipping-db-secret
+                  key: DB_NAME
+            - name: DB_USER
+              valueFrom:
+                secretKeyRef:
+                  name: shipping-db-secret
+                  key: DB_USER
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: shipping-db-secret
+                  key: DB_PASSWORD
             - name: INTERNAL_KEY
               value: "une_cle_locale_de_32_caracteres_minimum"
             - name: RABBITMQ_ENABLED
