@@ -1,4 +1,4 @@
-apiVersion: apps/v1
+﻿apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: shipping-deployment
@@ -17,40 +17,64 @@ spec:
       containers:
         - name: shipping
           image: med25amine/shipping-service:3.1
+          imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 8086
           env:
             - name: HOST
               value: "0.0.0.0"
+
             - name: PORT
               value: "8086"
+
             - name: DB_HOST
               value: "postgres-service"
+
             - name: DB_PORT
               value: "5432"
+
             - name: DB_NAME
               valueFrom:
                 secretKeyRef:
                   name: shipping-db-secret
                   key: DB_NAME
+
             - name: DB_USER
               valueFrom:
                 secretKeyRef:
                   name: shipping-db-secret
                   key: DB_USER
+
             - name: DB_PASSWORD
               valueFrom:
                 secretKeyRef:
                   name: shipping-db-secret
                   key: DB_PASSWORD
+
             - name: INTERNAL_KEY
-              value: "une_cle_locale_de_32_caracteres_minimum"
+              valueFrom:
+                secretKeyRef:
+                  name: shipping-app-secret
+                  key: INTERNAL_KEY
+
             - name: RABBITMQ_ENABLED
-              value: "false"
+              value: "true"
+
+            - name: RABBITMQ_URL
+              valueFrom:
+                secretKeyRef:
+                  name: rabbitmq-auth
+                  key: url
+
+            - name: RABBITMQ_QUEUE
+              value: "msoa.shipping.prepare.v1"
+
             - name: AUTH_URL
               value: "http://auth-service:8081"
+
             - name: ORDERS_URL
               value: "http://orders-service:8084"
+
           resources:
             requests:
               cpu: "200m"
@@ -58,4 +82,3 @@ spec:
             limits:
               cpu: "500m"
               memory: "256Mi"
-

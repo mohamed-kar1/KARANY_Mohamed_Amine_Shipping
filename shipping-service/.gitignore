@@ -2,3 +2,9 @@
 k8s/*.generated.conf
 
 .env.db
+
+# Fichiers locaux et secrets
+.env
+.env.*
+!.env.example
+.env.db

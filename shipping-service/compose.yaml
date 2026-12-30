@@ -1,15 +1,12 @@
-# Test du service Shipping avec RabbitMQ, a partir de l'image (pas de build).
-# Remplacer med25amine par le nom d'utilisateur Docker Hub.
-# INTERNAL_KEY est lue dans le fichier .env de ce dossier (32 caracteres minimum).
-services:
+﻿services:
   rabbitmq:
     image: rabbitmq:4.1-management
     environment:
       RABBITMQ_DEFAULT_USER: lab4
       RABBITMQ_DEFAULT_PASS: lab4-local
     ports:
-      - "127.0.0.1:5672:5672" # pour npm run publish:test depuis la machine hote (demo seulement)
-      - "127.0.0.1:15673:15672" # interface de gestion (demo seulement)
+      - "127.0.0.1:5673:5672"
+      - "127.0.0.1:15673:15672"
     volumes:
       - rabbitmq_data:/var/lib/rabbitmq
     healthcheck:
@@ -18,28 +15,49 @@ services:
       timeout: 10s
       retries: 10
 
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: shipping
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Definir DB_PASSWORD dans .env}
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d shipping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
   shipping-service:
-    image: med25amine/shipping-service:1.0
+    image: med25amine/shipping-service:3.1
     depends_on:
       rabbitmq:
+        condition: service_healthy
+      postgres:
         condition: service_healthy
     environment:
       HOST: 0.0.0.0
       PORT: 8086
-      DATA_DIR: /data
-      INTERNAL_KEY: ${INTERNAL_KEY:?Definir INTERNAL_KEY dans le fichier .env}
+      INTERNAL_KEY: ${INTERNAL_KEY:?Definir INTERNAL_KEY dans .env}
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: shipping
+      DB_USER: postgres
+      DB_PASSWORD: ${DB_PASSWORD:?Definir DB_PASSWORD dans .env}
       RABBITMQ_URL: amqp://lab4:lab4-local@rabbitmq:5672
-      # Autres services : adapter aux noms des services du compose de l'equipe.
+      RABBITMQ_QUEUE: msoa.shipping.prepare.v1
+      RABBITMQ_ENABLED: "true"
       AUTH_URL: http://auth-service:8081
       ORDERS_URL: http://orders-service:8084
-      # Lab 5 : decommenter quand la gateway fait partie du compose.
-      # REGISTRY_URL: http://api-gateway:8080
-      # ADVERTISE_HOST: shipping-service
     ports:
-      - "8086:8086" # test individuel ; a retirer dans le compose de l'equipe (seule la gateway est exposee)
+      - "8086:8086"
     volumes:
       - shipping_data:/data
 
 volumes:
   rabbitmq_data:
+  postgres_data:
   shipping_data:
