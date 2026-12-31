@@ -48,6 +48,8 @@ serve("shipping", async (req, url, b) => {
     return advanceShipment(m[1], b.status);
   }
   const user = await actor(req);
+  // Lab 9 : politique appliquee quand l'identite vient d'un JWT valide.
+  if (user.jwt) assert(user.role !== "PARTNER", "Partner denied", 403);
   if (p === "/api/shipments" && req.method === "GET")
     return listByUser(user.id);
   if (
@@ -77,7 +79,10 @@ serve("shipping", async (req, url, b) => {
     (m = p.match(/^\/api\/shipments\/([^/]+)\/status$/)) &&
     req.method === "PATCH"
   ) {
-    let s = own(user, await findById(m[1]));
+    // Lab 9 : avec un JWT, seul ADMIN change le statut ; sans JWT, comportement inchange.
+    if (user.jwt) assert(user.role === "ADMIN", "Administrator required", 403);
+    const found = await findById(m[1]);
+    let s = user.jwt ? (assert(found, "Not found", 404), found) : own(user, found);
     assert(
       ["SHIPPED", "IN_TRANSIT", "DELIVERED", "CANCELLED"].includes(b.status),
       "Invalid shipment status",

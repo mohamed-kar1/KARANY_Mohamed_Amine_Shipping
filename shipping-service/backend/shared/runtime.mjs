@@ -1,6 +1,7 @@
 import http from "node:http";
 import { randomUUID } from "node:crypto";
 import { registerService } from "../infrastructure/registration.mjs";
+import { jwtEnabled, verifyJwt } from "./jwt.mjs";
 export const names = [
   "auth",
   "catalog",
@@ -61,6 +62,12 @@ export async function actor(req) {
   if (internal(req)) return { id: "system", role: "SYSTEM" };
   const token = req.headers.authorization;
   assert(token?.startsWith("Bearer "), "Authentication required", 401);
+  // Lab 9 : si la cle publique JWT est configuree, validation locale (aucun appel a Auth).
+  if (jwtEnabled()) {
+    const claims = verifyJwt(token);
+    assert(claims, "Session expired or invalid", 401);
+    return { id: claims.sub, role: claims.role, scope: claims.scope, jwt: true };
+  }
   let res;
   try {
     res = await fetch(

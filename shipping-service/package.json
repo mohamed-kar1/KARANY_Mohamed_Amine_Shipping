@@ -12,10 +12,11 @@
     "check": "node --check backend/services/shipping/index.mjs && node --check backend/services/shipping/consumer.mjs && node --check backend/services/shipping/repository.mjs && node --check backend/shared/runtime.mjs && node --check backend/infrastructure/registration.mjs",
     "publish:test": "node scripts/publish-test.mjs",
     "test": "node --env-file-if-exists=.env tests/shipping-consumer.mjs",
+    "test:jwt": "node --env-file-if-exists=.env tests/jwt.mjs",
     "migrate": "node --env-file-if-exists=.env scripts/migrate-sqlite-to-pg.mjs"
   },
   "dependencies": {
-    "amqplib": "^2.4.2",
+    "amqplib": "^2.4.5",
     "pg": "^8.23.1"
   }
 }
